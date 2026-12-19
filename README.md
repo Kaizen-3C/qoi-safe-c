@@ -77,7 +77,8 @@ make bench          # decode throughput: reference C vs safe-C vs Rust (see Perf
 make fuzz T=180     # structure-aware libFuzzer soak on the safe-C decoder (needs clang)
 ```
 
-`make check` needs a C compiler (clang or gcc), `cargo`, and ASan/UBSan. It prints one `PASS` line per
+`make check` needs clang (or another compiler named with `CC=`, e.g. `make check CC=gcc`), `cargo`,
+and ASan/UBSan. It prints one `PASS` line per
 track, or the first divergence and a non-zero exit. Those two lines are the whole claim — and you can
 re-run them.
 
