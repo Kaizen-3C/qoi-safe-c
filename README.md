@@ -20,8 +20,8 @@ decoder (`src/qoi_safe.c`) — and `make check` proves **both** are byte-for-byt
 reference C decoder over the same valid + adversarial corpus:
 
 ```
-safe-C : PASS -- 22/22 files, 66 decode-cases, byte-identical to reference, sanitizer-clean
-Rust   : PASS -- 22/22 files, 66 decode-cases, byte-identical to reference
+safe-C : PASS -- 5290/5290 files, 15870 decode-cases, byte-identical to reference, sanitizer-clean
+Rust   : PASS -- 5290/5290 files, 15870 decode-cases, byte-identical to reference
 ```
 
 And "byte-identical" isn't only true on one machine: CI re-runs the differential on **x86-64, ARM64, and
@@ -83,13 +83,40 @@ re-run them.
 
 ### What the corpus covers
 
-`corpus/valid/` is roundtrip-encoded real QOI (gradient, RLE-heavy solid, index-reuse, 1×1). The
-adversarial `corpus/hostile/` is generated deterministically by `test/gen_corpus.c`:
+`test/gen_corpus.c` writes 5290 files (758 valid, 4532 hostile), and each is decoded three ways (file
+channels, forced 3, forced 4): 15870 decode-cases. Everything is deterministic; the widened part draws from
+one fixed-seed PRNG, so the corpus is the same byte-for-byte on every run and every machine.
 
-truncated header · truncated chunk stream · missing end-padding · width×height overflow · zero
-dimensions · bad channel counts (0/1/2/5/255) · bad colorspace · bad magic · max-count run on a
-1-pixel image · RGBA/LUMA opcodes placed at the last byte before the padding (maximal read overshoot) ·
-one of every opcode.
+**Hand-made (the original 22 files, unchanged).** `corpus/valid/` holds roundtrip-encoded QOI (gradient,
+RLE-heavy solid, index-reuse, 1×1). `corpus/hostile/` holds: truncated header · truncated chunk stream ·
+missing end-padding · width×height overflow · zero dimensions · bad channel counts (0/1/2/5/255) · bad
+colorspace · bad magic · max-count run on a 1-pixel image · RGBA/LUMA opcodes placed at the last byte before
+the padding (maximal read overshoot) · one of every opcode.
+
+**Widened (files named `w_*`).**
+
+- *Valid, encoded by the reference encoder:* a size grid (1×1, 1×N and N×1 around the 62-pixel run limit,
+  primes, up to 256×256 and 1000×1) × 3 and 4 channels × seven content styles chosen to drive each op —
+  noise (RGB/RGBA), small steps (DIFF/LUMA), palettes of up to 95 colours (INDEX, including hash-slot
+  collisions), runs (lengths 61–64, 123–125 and random, crossing row ends and reaching the last pixel),
+  varying alpha, values near 0/255 so deltas wrap, and mixed rows — over both colorspace bytes; 200 more at
+  random sizes; a run of exactly L pixels for L = 1–64, 120–130, 185–190 and 1000, mid-image and to the end;
+  and larger images (1024×1024, 2048×2048, 4000×3, 3×4000).
+- *Hand-made op streams:* every DIFF byte, every LUMA first byte against every second byte, every INDEX
+  slot on an empty and a filled table, every RUN length byte.
+- *Damaged valid files:* five base files cut at every offset (the first 1200 for the largest), every
+  third cut again with a fresh end marker; 300 single-bit flips per base file (every header bit, then
+  seeded offsets); and seeded byte overwrites.
+- *Random chunk streams* behind a valid header, with the end marker present or missing.
+- *Header sweeps:* channel and colorspace bytes, magic corruption, and width/height at and around the
+  400-million-pixel cap — including high-bit and all-ones dimensions, and two accepted near-cap headers
+  (20000×19999 and 1×399999999) that make every decoder fill a buffer of over a gigabyte.
+- *Tails:* trailing data after the last pixel, an end marker planted mid-stream, padding missing, short or
+  wrong.
+
+Not covered by the harness: a desired-channels argument other than 0, 3 or 4 (all three decoders reject it
+before reading the input), and a caller passing a `size` larger than the real buffer (the reference has no
+defined behaviour to compare against there).
 
 ## Performance
 
