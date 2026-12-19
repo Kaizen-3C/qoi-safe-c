@@ -77,7 +77,8 @@ make bench          # decode throughput: reference C vs safe-C vs Rust (see Perf
 make fuzz T=180     # structure-aware libFuzzer soak on the safe-C decoder (needs clang)
 ```
 
-`make check` needs a C compiler (clang or gcc), `cargo`, and ASan/UBSan. It prints one `PASS` line per
+`make check` needs clang (or another compiler named with `CC=`, e.g. `make check CC=gcc`), `cargo`,
+and ASan/UBSan. It prints one `PASS` line per
 track, or the first divergence and a non-zero exit. Those two lines are the whole claim — and you can
 re-run them.
 
@@ -85,7 +86,14 @@ re-run them.
 
 `test/gen_corpus.c` writes 5290 files (758 valid, 4532 hostile), and each is decoded three ways (file
 channels, forced 3, forced 4): 15870 decode-cases. Everything is deterministic; the widened part draws from
-one fixed-seed PRNG, so the corpus is the same byte-for-byte on every run and every machine.
+one fixed-seed PRNG, one draw per statement, so the result does not depend on the compiler's evaluation order.
+`make check` and `make check-c` fail unless the generated corpus matches the file count and digest pinned in
+`test/corpus.sha256` (`test/check_corpus.sh`), and every file in `valid/` must decode in the reference.
+
+(Until 2026-12-18 two draws sat inside one function call's arguments, whose order C leaves unspecified: gcc on
+x86-64 generated 5352 files instead of 5290, and the run still passed because nothing pinned the corpus. Each
+run was a valid differential over what it generated; the published counts held only for clang and some
+targets. Both gaps are closed.)
 
 **Hand-made (the original 22 files, unchanged).** `corpus/valid/` holds roundtrip-encoded QOI (gradient,
 RLE-heavy solid, index-reuse, 1×1). `corpus/hostile/` holds: truncated header · truncated chunk stream ·

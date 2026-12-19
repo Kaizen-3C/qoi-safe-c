@@ -9,7 +9,10 @@
 # include the vendored reference header are compiled without -Werror -- it is
 # not our code to gate on.
 
-CC     ?= clang
+# GNU make predefines CC=cc, so `CC ?= clang` never took effect. Default to clang unless CC is given.
+ifeq ($(origin CC),default)
+CC     := clang
+endif
 STRICT := -std=c11 -Wall -Wextra -Werror -O1 -g
 LOOSE  := -std=c11 -O1 -g -w
 SAN    := -fsanitize=address,undefined -fno-sanitize-recover=all
@@ -18,7 +21,9 @@ SAN    := -fsanitize=address,undefined -fno-sanitize-recover=all
 check:
 	@mkdir -p corpus/valid corpus/hostile
 	$(CC) $(LOOSE) $(SAN) test/gen_corpus.c -o gen_corpus
+	rm -rf corpus/valid corpus/hostile && mkdir -p corpus/valid corpus/hostile
 	./gen_corpus corpus
+	@sh test/check_corpus.sh corpus
 	cargo build --release --manifest-path rust/Cargo.toml
 	$(CC) $(LOOSE)  $(SAN) -c src/original.c      -o original.o
 	$(CC) $(STRICT) $(SAN) -c src/qoi_safe.c      -o qoi_safe.o
@@ -29,7 +34,9 @@ check:
 check-c:                    ## C-only differential (no sanitizers/Rust) -- portability / endianness proof
 	@mkdir -p corpus/valid corpus/hostile
 	$(CC) $(LOOSE) test/gen_corpus.c -o gen_corpus
+	rm -rf corpus/valid corpus/hostile && mkdir -p corpus/valid corpus/hostile
 	./gen_corpus corpus
+	@sh test/check_corpus.sh corpus
 	$(CC) $(LOOSE) -c src/original.c      -o original.o
 	$(CC) $(LOOSE) -c src/qoi_safe.c      -o qoi_safe.o
 	$(CC) $(LOOSE) -c test/differential.c -o differential.o

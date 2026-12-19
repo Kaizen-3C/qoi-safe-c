@@ -234,7 +234,12 @@ static void gen_widened(void) {
         if (rnd(4) == 0) w = 1 + (int)rnd(4);
         if (rnd(4) == 0) h = 1 + (int)rnd(4);
         snprintf(nm, sizeof nm, "w_rnd_%03d.qoi", i);
-        styled(nm, w, h, 3 + (int)rnd(2), (int)rnd(2), (int)rnd(7), 0, NULL);
+        /* One draw per statement: C leaves the order of function arguments unspecified, so draws inside
+           one call's arguments made the corpus depend on the compiler (gcc on x86-64 differed). */
+        int ch = 3 + (int)rnd(2);
+        int cs = (int)rnd(2);
+        int style = (int)rnd(7);
+        styled(nm, w, h, ch, cs, style, 0, NULL);
     }
 
     /* ---- valid: exact run lengths ---- */
@@ -360,7 +365,9 @@ static void gen_widened(void) {
     /* ---- hostile: valid header + random chunk stream ---- */
     for (int i = 0; i < 300; i++) {
         unsigned w = 1 + rnd(64), h = 1 + rnd(64);
-        n = hdr(b, w, h, (unsigned char)(3 + rnd(2)), (unsigned char)rnd(2));
+        unsigned char ch = (unsigned char)(3 + rnd(2));   /* one draw per statement, as above */
+        unsigned char cs = (unsigned char)rnd(2);
+        n = hdr(b, w, h, ch, cs);
         int body = (int)rnd(i < 150 ? 64 : 2000);
         for (int j = 0; j < body; j++) b[n++] = (unsigned char)rnd(256);
         if (rnd(3)) { memcpy(b + n, PAD, 8); n += 8; }

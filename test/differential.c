@@ -91,7 +91,7 @@ static int rust_decode(const char *path, int ch, qoi_safe_desc *desc,
 
 /* Compare one file across the three channel modes. Adds any C-track failures
  * to *safe_fails and any Rust-track failures to *rust_fails. */
-static void compare_one(const char *path, int *safe_fails, int *rust_fails) {
+static void compare_one(const char *path, int must_decode, int *safe_fails, int *rust_fails) {
     long n = 0;
     unsigned char *data = slurp(path, &n);
     if (!data) { printf("FAIL slurp %s\n", path); (*safe_fails)++; return; }
@@ -104,6 +104,13 @@ static void compare_one(const char *path, int *safe_fails, int *rust_fails) {
 
         void *rp = ref_decode(data, (int)n, &rd, ch);
         void *sp = qoi_safe_decode(data, (int)n, &sd, ch);
+
+        /* A file in valid/ must decode in the reference; otherwise null-parity alone would pass and the
+           case would silently become reject-only (e.g. an allocation failure on a constrained host). */
+        if (must_decode && rp == NULL) {
+            printf("FAIL reference rejected a valid file %s ch=%d\n", path, ch);
+            (*safe_fails)++; if (g_rust_bin) (*rust_fails)++;
+        }
 
         int effch = ch ? ch : (int)rd.channels;
         size_t px = rp ? (size_t)rd.width * rd.height * (size_t)effch : 0;
@@ -170,7 +177,7 @@ static int run_dir(const char *base, const char *sub, int *total,
         if (e->d_name[0] == '.') continue;
         char path[1024];
         snprintf(path, sizeof path, "%s/%s", dirpath, e->d_name);
-        compare_one(path, safe_fails, rust_fails);
+        compare_one(path, strcmp(sub, "valid") == 0, safe_fails, rust_fails);
         (*total)++;
     }
     closedir(d);
@@ -182,11 +189,23 @@ int main(int argc, char **argv) {
     g_rust_bin = argc > 2 ? argv[2] : NULL;
 
     int total = 0, safe_fails = 0, rust_fails = 0;
-    run_dir(base, "valid", &total, &safe_fails, &rust_fails);
-    run_dir(base, "hostile", &total, &safe_fails, &rust_fails);
+    if (run_dir(base, "valid", &total, &safe_fails, &rust_fails))   { safe_fails++; rust_fails++; }
+    if (run_dir(base, "hostile", &total, &safe_fails, &rust_fails)) { safe_fails++; rust_fails++; }
+    /* The corpus itself is pinned by test/corpus.sha256 (checked in the Makefile); this guards the count. */
+    if (total == 0) { printf("FAIL no corpus files under %s\n", base); safe_fails++; rust_fails++; }
 
     printf("\n");
-    printf("safe-C : %s -- %d/%d files, %d decode-cases, byte-identical to reference, sanitizer-clean\n",
+#if defined(__SANITIZE_ADDRESS__)
+#define SAN_NOTE ", sanitizer-clean"
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define SAN_NOTE ", sanitizer-clean"
+#endif
+#endif
+#ifndef SAN_NOTE
+#define SAN_NOTE " (built without sanitizers)"
+#endif
+    printf("safe-C : %s -- %d/%d files, %d decode-cases, byte-identical to reference" SAN_NOTE "\n",
            safe_fails ? "FAIL" : "PASS", safe_fails ? 0 : total, total, total * 3);
     if (g_rust_bin) {
         printf("Rust   : %s -- %d/%d files, %d decode-cases, byte-identical to reference\n",
